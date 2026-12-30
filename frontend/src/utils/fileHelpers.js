@@ -1,6 +1,22 @@
 export const PROJECT_STORAGE_KEY = 'pegasus-ide-phase-3-project'
 export const PREFERENCES_STORAGE_KEY = 'pegasus-ide-phase-3-editor-preferences'
 
+export const ASSEMBLY_TEMPLATE = `org 100h            ; .COM programs start at 100h
+
+    mov ax, 10
+    mov bx, 20
+    add ax, bx      ; AX = 30, see the REGISTERS tab
+
+    mov dx, message
+    mov ah, 09h     ; print the string at DX
+    int 21h
+
+    mov ax, 4C00h   ; exit with code 0
+    int 21h
+
+message: db "Hello from 8086!", 13, 10, "$"
+`
+
 export function createId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
   return `node-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -123,6 +139,7 @@ export function getDefaultFileContent(name) {
   if (lowerName.endsWith('.cpp') || lowerName.endsWith('.cc') || lowerName.endsWith('.cxx')) {
     return '#include <iostream>\n\nint main() {\n    return 0;\n}\n'
   }
+  if (/\.(asm|nasm|s)$/.test(lowerName)) return ASSEMBLY_TEMPLATE
   if (lowerName.endsWith('.py')) return 'def main():\n    pass\n\n\nif __name__ == "__main__":\n    main()\n'
   if (lowerName.endsWith('.h') || lowerName.endsWith('.hpp')) return '#ifndef NEW_HEADER_H\n#define NEW_HEADER_H\n\n#endif\n'
   if (lowerName.endsWith('.md')) return `# ${name.replace(/\.md$/i, '')}\n`

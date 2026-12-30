@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import Editor from '@monaco-editor/react'
+import { registerAsmLanguage } from '../utils/asmLanguage'
+import { registerInlineSuggestions } from '../utils/inlineSuggestions'
 
-function createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId) {
+function createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId, executedLine) {
   const markers = breakpoints.map((breakpoint) => ({
     range: new monaco.Range(breakpoint.line, 1, breakpoint.line, 1),
     options: {
@@ -23,6 +25,12 @@ function createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId
       },
     })
   }
+  if (executedLine) {
+    markers.push({
+      range: new monaco.Range(executedLine, 1, executedLine, 1),
+      options: { isWholeLine: true, className: 'pegasus-executed-line' },
+    })
+  }
   return markers
 }
 
@@ -35,6 +43,7 @@ export default function CodeEditor({
   onToggleBreakpoint,
   breakpoints,
   selectedDiagnostic,
+  executedLine,
   fileId,
   settings,
 }) {
@@ -42,12 +51,13 @@ export default function CodeEditor({
   const monacoRef = useRef(null)
   const decorationsRef = useRef(null)
   const gutterListenerRef = useRef(null)
+  const suggestionsRef = useRef(null)
 
   const handleMount = (editor, monaco) => {
     editorRef.current = editor
     monacoRef.current = monaco
     decorationsRef.current = editor.createDecorationsCollection()
-    decorationsRef.current.set(createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId))
+    decorationsRef.current.set(createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId, executedLine))
     monaco.editor.defineTheme('pegasus-dark', {
       base: 'vs-dark',
       inherit: true,
@@ -86,11 +96,13 @@ export default function CodeEditor({
         onToggleBreakpoint?.(event.target.position.lineNumber)
       }
     })
+    suggestionsRef.current = registerInlineSuggestions(monaco)
     onEditorReady?.(editor)
   }
 
   useEffect(() => () => {
     gutterListenerRef.current?.dispose()
+    suggestionsRef.current?.dispose()
     decorationsRef.current?.clear()
     editorRef.current = null
     monacoRef.current = null
@@ -102,8 +114,12 @@ export default function CodeEditor({
     const monaco = monacoRef.current
     const collection = decorationsRef.current
     if (!editor || !monaco || !collection) return
-    collection.set(createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId))
-  }, [breakpoints, fileId, selectedDiagnostic])
+    collection.set(createEditorDecorations(monaco, breakpoints, selectedDiagnostic, fileId, executedLine))
+  }, [breakpoints, executedLine, fileId, selectedDiagnostic])
+
+  useEffect(() => {
+    if (executedLine) editorRef.current?.revealLineInCenterIfOutsideViewport(executedLine)
+  }, [executedLine])
 
   return (
     <div className="monaco-wrap">
@@ -113,6 +129,7 @@ export default function CodeEditor({
         value={value}
         onChange={(nextValue) => onChange(nextValue ?? '')}
         theme="pegasus-dark"
+        beforeMount={registerAsmLanguage}
         onMount={handleMount}
         options={{
           automaticLayout: true,
@@ -136,6 +153,7 @@ export default function CodeEditor({
           smoothScrolling: true,
           tabSize: settings.tabSize,
           insertSpaces: true,
+          inlineSuggest: { enabled: true },
           wordWrap: settings.wordWrap,
         }}
       />

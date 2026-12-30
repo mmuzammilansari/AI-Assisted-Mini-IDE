@@ -36,7 +36,6 @@ export default function ErrorPanel({ diagnostics, files, selectedId, onSelect, o
           ))}
         </div>
         <span className="panel-spacer" />
-        <span className="local-badge">MOCK DIAGNOSTICS</span>
         <button type="button" className="assembly-action" onClick={onClear} title="Clear diagnostics" aria-label="Clear diagnostics"><Trash2 size={13} /></button>
       </div>
       <div className="diagnostics-list">
@@ -48,13 +47,14 @@ export default function ErrorPanel({ diagnostics, files, selectedId, onSelect, o
               key={item.id}
               className={`diagnostic-row severity-${item.severity}${selectedId === item.id ? ' selected' : ''}`}
               onClick={() => onSelect(item)}
-              title="Open the file at this sample diagnostic location"
+              title="Go to this location in the editor"
             >
               <Icon size={15} aria-hidden="true" />
               <span className="diagnostic-details">
                 <span className="diagnostic-message">{item.message}</span>
                 <span className="diagnostic-location">
                   {fileNames.get(item.fileId) || 'Missing file'}:{item.line}:{item.column}
+                  {item.source && <span>{item.source}</span>}
                   {item.code && <span className="diagnostic-code">{item.code}</span>}
                 </span>
               </span>
@@ -62,11 +62,10 @@ export default function ErrorPanel({ diagnostics, files, selectedId, onSelect, o
           )
         }) : (
           <div className="empty-panel">
-            <span>{diagnostics.length ? 'No diagnostics match this filter.' : 'No diagnostics. Mock diagnostics can be restored by resetting the project.'}</span>
+            <span>{diagnostics.length ? 'No diagnostics match this filter.' : 'No errors.'}</span>
           </div>
         )}
       </div>
-      <p className="diagnostic-disclaimer">Sample diagnostics only. No compiler analysis has been run.</p>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, History, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
 import useAIConversations from '../hooks/useAIConversations'
-import { generateMockAIResponse } from '../utils/mockAIResponses'
+import { answerRequest } from '../utils/assistantRequests'
 import ChatHistory from './ChatHistory'
 import ChatMessage from './ChatMessage'
 
@@ -13,11 +13,12 @@ const suggestedPrompts = [
   { label: 'Teach me 8086 Assembly', intent: 'learn' },
 ]
 
-const actionPrompts = {
-  explain: 'Explain my code',
-  errors: 'Find errors in my code',
-  optimize: 'Optimize this code',
-}
+const quickActions = [
+  { intent: 'explain', label: 'Explain', prompt: 'Explain my code' },
+  { intent: 'errors', label: 'Find errors', prompt: 'Find errors in my code' },
+  { intent: 'optimize', label: 'Optimize', prompt: 'Optimize this code' },
+  { intent: 'assembly', label: 'Explain Assembly', prompt: 'Explain the generated assembly' },
+]
 
 function ConfirmDialog({ confirmation, onCancel, onConfirm }) {
   if (!confirmation) return null
@@ -45,6 +46,7 @@ export default function AIAssistant({
   onClose,
   style,
   getEditorContext,
+  compilation,
   onInsertCode,
   onNotice,
 }) {
@@ -56,7 +58,8 @@ export default function AIAssistant({
   const [actionError, setActionError] = useState('')
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
-  const responseTimerRef = useRef(null)
+  const compilationRef = useRef(compilation)
+  compilationRef.current = compilation
   const currentConversation = history.activeConversation
   const messages = currentConversation?.messages ?? []
   const busy = busyMessageId !== null
@@ -64,8 +67,6 @@ export default function AIAssistant({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, busy])
-
-  useEffect(() => () => window.clearTimeout(responseTimerRef.current), [])
 
   const requestClear = useCallback(() => {
     if (messages.length) setConfirmation({ type: 'clear' })
@@ -89,28 +90,21 @@ export default function AIAssistant({
     return () => document.removeEventListener('keydown', closeOnEscape)
   }, [confirmation, historyOpen])
 
-  const respondToRequest = useCallback((conversationId, messageId, request) => {
+  const respondToRequest = useCallback(async (conversationId, messageId, request, earlierMessages) => {
     setBusyMessageId(messageId)
     setActionError('')
     history.updateMessage(conversationId, messageId, { text: '', error: false, pending: true })
-    responseTimerRef.current = window.setTimeout(() => {
-      try {
-        const result = generateMockAIResponse(request)
-        history.updateMessage(conversationId, messageId, {
-          text: result.text,
-          intent: result.intent,
-          error: false,
-          pending: false,
-        })
-      } catch (error) {
-        console.error('PEGASUS local assistant response failed.', error)
-        const message = 'The local mock assistant could not prepare a response. Please try again.'
-        history.updateMessage(conversationId, messageId, { text: message, error: true, pending: false })
-        setActionError(message)
-      } finally {
-        setBusyMessageId(null)
-      }
-    }, 420)
+    try {
+      const text = await answerRequest(request, { compilation: compilationRef.current, messages: earlierMessages })
+      history.updateMessage(conversationId, messageId, { text, intent: request.intent, error: false, pending: false })
+    } catch (error) {
+      const message = error.name === 'BackendError' ? error.message : 'The assistant could not prepare a response. Please try again.'
+      if (error.name !== 'BackendError') console.error('PEGASUS assistant response failed.', error)
+      history.updateMessage(conversationId, messageId, { text: message, error: true, pending: false })
+      setActionError(message)
+    } finally {
+      setBusyMessageId(null)
+    }
   }, [history.updateMessage])
 
   const submitPrompt = useCallback((rawPrompt, intent = null) => {
@@ -145,8 +139,8 @@ export default function AIAssistant({
       request,
     })
     setDraft('')
-    respondToRequest(conversationId, responseId, request)
-  }, [busy, getEditorContext, history.activeConversationId, history.addMessage, onNotice, respondToRequest])
+    respondToRequest(conversationId, responseId, request, messages)
+  }, [busy, getEditorContext, history.activeConversationId, history.addMessage, messages, onNotice, respondToRequest])
 
   const sendDraft = (event) => {
     event.preventDefault()
@@ -162,7 +156,9 @@ export default function AIAssistant({
 
   const regenerate = (message) => {
     if (!message.request || busy || !currentConversation) return
-    respondToRequest(currentConversation.id, message.id, message.request)
+    // The question itself sits just before its answer, so leave both out of the history.
+    const earlierMessages = messages.slice(0, Math.max(0, messages.indexOf(message) - 1))
+    respondToRequest(currentConversation.id, message.id, message.request, earlierMessages)
   }
 
   const confirmAction = () => {
@@ -193,7 +189,7 @@ export default function AIAssistant({
   return (
     <aside className={`ai-panel panel${visible ? '' : ' ai-panel-hidden'}`} aria-label="AI assistant" style={style} aria-hidden={!visible}>
       <div className="panel-heading">
-        <span><Sparkles size={15} aria-hidden="true" /> AI ASSISTANT <span className="local-badge">LOCAL MOCK</span></span>
+        <span><Sparkles size={15} aria-hidden="true" /> AI ASSISTANT <span className="local-badge">GROQ</span></span>
         <div className="heading-actions">
           <button type="button" onClick={startNewConversation} title="New chat" aria-label="New chat"><Plus size={15} /></button>
           <button type="button" onClick={() => setHistoryOpen((open) => !open)} title="Conversation history" aria-label="Conversation history" aria-expanded={historyOpen}><History size={14} /></button>
@@ -218,7 +214,7 @@ export default function AIAssistant({
             <div className="chat-welcome-icon"><Bot size={20} /></div>
             <h2>Hello! I’m PEGASUS AI Assistant.</h2>
             <p>I can help you understand, debug, optimize, and learn 8086 Assembly programming.</p>
-            <span className="chat-mock-note">Responses are local mock examples, not compiler or AI-service results.</span>
+            <span className="chat-mock-note">Answers come from Groq through the PEGASUS backend and can be wrong. Compiler results are in the panels below.</span>
             <div className="chat-suggestions">
               {suggestedPrompts.map(({ label, intent }) => (
                 <button type="button" key={label} onClick={() => submitPrompt(label, intent)} disabled={busy}>{label}</button>
@@ -243,10 +239,8 @@ export default function AIAssistant({
       </div>
 
       <div className="chat-actions">
-        {Object.entries(actionPrompts).map(([intent, label]) => (
-          <button type="button" key={intent} onClick={() => submitPrompt(label, intent)} disabled={busy} title={`${label} in the active editor`}>
-            {label === 'Find errors in my code' ? 'Find errors' : label === 'Optimize this code' ? 'Optimize' : 'Explain'}
-          </button>
+        {quickActions.map(({ intent, label, prompt }) => (
+          <button type="button" key={intent} onClick={() => submitPrompt(prompt, intent)} disabled={busy} title={prompt}>{label}</button>
         ))}
       </div>
       {actionError && <div className="chat-action-error" role="alert">{actionError}</div>}
@@ -260,6 +254,7 @@ export default function AIAssistant({
           placeholder="Ask about your code or 8086 Assembly…"
           aria-label="Message PEGASUS AI Assistant"
           rows={2}
+          maxLength={3500}
           disabled={busy}
         />
         <button type="submit" aria-label="Send message" title="Send message" disabled={!draft.trim() || busy}><Send size={16} /></button>

@@ -203,7 +203,21 @@ select:focus-visible {
   box-shadow: 0 0 8px #25c1eb99;
 }
 
-.mock-label,
+.connection-online i {
+  background: #45c98a;
+  box-shadow: 0 0 8px #45c98a99;
+}
+
+.connection-busy i {
+  background: #f4c46a;
+  box-shadow: 0 0 8px #f4c46a99;
+}
+
+.connection-offline i {
+  background: #f2767e;
+  box-shadow: 0 0 8px #f2767e99;
+}
+
 .local-badge {
   padding: 2px 5px;
   border: 1px solid #1f4666;
@@ -749,7 +763,7 @@ select:focus-visible {
 
 .bottom-main {
   display: flex;
-  min-width: 200px;
+  min-width: min(390px, 100%);
   flex: 1.35 1 0;
   flex-direction: column;
 }
@@ -952,6 +966,12 @@ select:focus-visible {
   box-shadow: 0 0 6px #f2767e88;
 }
 
+.terminal-status-compiling .status-dot,
+.terminal-status-running .status-dot {
+  background: #f4c46a;
+  box-shadow: 0 0 6px #f4c46a88;
+}
+
 .terminal-status-ready .status-dot {
   background: #58b9e7;
   box-shadow: 0 0 6px #58b9e788;
@@ -992,6 +1012,7 @@ select:focus-visible {
 }
 
 .terminal-actions button:disabled,
+.assembly-action:disabled,
 .debug-controls button:disabled,
 .breakpoint-actions button:disabled {
   cursor: not-allowed;
@@ -1013,6 +1034,34 @@ select:focus-visible {
   padding: 6px 2px 3px;
   color: #c6d5e4;
   font: 10px/1.55 "JetBrains Mono", Consolas, monospace;
+}
+
+.terminal-stdin {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 2px 0;
+  border-top: 1px solid #172b40;
+  color: #83a5be;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.terminal-stdin input {
+  min-width: 0;
+  flex: 1;
+  padding: 3px 6px;
+  border: 1px solid #1f3a52;
+  border-radius: 4px;
+  background: #0a1828;
+  color: #e5c879;
+  font: 10px "JetBrains Mono", Consolas, monospace;
+}
+
+.terminal-stdin input:focus {
+  border-color: #168bc1;
+  outline: none;
 }
 
 .terminal-entry {
@@ -1113,13 +1162,6 @@ select:focus-visible {
   color: #e5c880;
 }
 
-.assembly-disclaimer,
-.diagnostic-disclaimer {
-  margin: 4px 0 0;
-  color: #71879d;
-  font-size: 8px;
-}
-
 .diagnostics-toolbar {
   gap: 5px;
 }
@@ -1207,11 +1249,6 @@ select:focus-visible {
 
 .diagnostic-code {
   color: #6faaca;
-}
-
-.diagnostic-disclaimer {
-  padding-top: 4px;
-  border-top: 1px solid #172b40;
 }
 
 .debug-panel .panel-heading {
@@ -2355,10 +2392,6 @@ select:focus-visible {
     font-size: 0;
   }
 
-  .mock-label {
-    font-size: 8px;
-  }
-
   .explorer {
     width: 175px;
     flex-basis: 175px;
@@ -2813,4 +2846,163 @@ select:focus-visible {
   .ready-status {
     max-width: 26vw;
   }
+}
+
+/* The register table needs the full width; the simulated debug panels return with any other tab. */
+.lower-workspace.showing-registers > :not(.bottom-main) {
+  display: none;
+}
+
+.registers-panel {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.registers-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 6px;
+}
+
+.registers-step {
+  margin-left: 4px;
+  color: #91a7bc;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.registers-instruction {
+  overflow: hidden;
+  max-width: 260px;
+  color: #3fc5f5;
+  font: 10px "JetBrains Mono", Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registers-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.registers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px 14px;
+}
+
+.registers-table {
+  width: 100%;
+  align-self: start;
+  border-collapse: collapse;
+  color: #c6d5e4;
+  font: 10px "JetBrains Mono", Consolas, monospace;
+}
+
+.registers-table caption {
+  padding: 3px 0;
+  color: #91a7bc;
+  font: 700 9px Inter, "Segoe UI", sans-serif;
+  text-align: left;
+}
+
+.registers-table th,
+.registers-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid #172b40;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.registers-table thead th {
+  color: #8098ae;
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.registers-table tbody th {
+  color: #82d9d2;
+  font-weight: 600;
+}
+
+.registers-table .register-before {
+  color: #8098ae;
+}
+
+.registers-table tr.register-changed td:not(.register-before),
+.registers-table td.register-changed,
+.flag-list .register-changed {
+  background: #f6c17722;
+  color: #f6c177;
+  font-weight: 600;
+}
+
+.registers-history {
+  width: max-content;
+  min-width: 100%;
+}
+
+.registers-history thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #0c1b2b;
+}
+
+.registers-history tbody tr {
+  cursor: pointer;
+}
+
+.registers-history tbody tr:hover {
+  background: #102238;
+}
+
+.registers-history tbody tr.selected {
+  background: #164a6b88;
+}
+
+.registers-history button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.registers-history .history-instruction {
+  overflow: hidden;
+  max-width: 220px;
+  color: #dbeaf8;
+  text-overflow: ellipsis;
+}
+
+.flag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.flag-list span {
+  padding: 2px 6px;
+  border: 1px solid #1a2a3d;
+  border-radius: 3px;
+  color: #8098ae;
+  font: 9px "JetBrains Mono", Consolas, monospace;
+}
+
+.flag-list .flag-set {
+  border-color: #0b9dd9;
+  color: #3fc5f5;
+}
+
+.monaco-editor .pegasus-executed-line {
+  background: #f6c1771f;
 }

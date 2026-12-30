@@ -1,12 +1,14 @@
-import { AlertCircle, Cpu, Terminal, X } from 'lucide-react'
+import { AlertCircle, Cpu, Table2, Terminal, X } from 'lucide-react'
 import AssemblyPanel from './AssemblyPanel'
 import ErrorPanel from './ErrorPanel'
 import OutputPanel from './OutputPanel'
+import RegistersPanel from './RegistersPanel'
 
 const tabs = [
   { id: 'OUTPUT', icon: Terminal },
   { id: 'ERRORS', icon: AlertCircle },
   { id: 'ASSEMBLY OUTPUT', icon: Cpu },
+  { id: 'REGISTERS', icon: Table2 },
 ]
 
 export default function BottomPanel({
@@ -22,6 +24,13 @@ export default function BottomPanel({
   onRun,
   onClearOutput,
   onCopyOutput,
+  needsInput,
+  stdin,
+  onStdinChange,
+  assembly,
+  trace,
+  traceIndex,
+  onTraceIndexChange,
   visible,
   onClose,
 }) {
@@ -53,6 +62,9 @@ export default function BottomPanel({
             onRun={onRun}
             onClear={onClearOutput}
             onCopy={onCopyOutput}
+            needsInput={needsInput}
+            stdin={stdin}
+            onStdinChange={onStdinChange}
           />
         )}
         {active === 'ERRORS' && (
@@ -64,7 +76,8 @@ export default function BottomPanel({
             onClear={onClearDiagnostics}
           />
         )}
-        {active === 'ASSEMBLY OUTPUT' && <AssemblyPanel />}
+        {active === 'ASSEMBLY OUTPUT' && <AssemblyPanel assembly={assembly} />}
+        {active === 'REGISTERS' && <RegistersPanel trace={trace} assembly={assembly} index={traceIndex} onIndexChange={onTraceIndexChange} />}
       </div>
     </section>
   )

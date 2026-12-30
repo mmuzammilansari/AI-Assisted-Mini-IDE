@@ -21,15 +21,32 @@ import BottomPanel from '../panels/BottomPanel'
 import BreakpointsPanel from '../panels/BreakpointsPanel'
 import DebugConsole from '../panels/DebugConsole'
 import VariablesPanel from '../panels/VariablesPanel'
+import useBackendStatus from '../hooks/useBackendStatus'
 import useEditorSettings from '../hooks/useEditorSettings'
 import useEditorTabs from '../hooks/useEditorTabs'
 import useFileSystem from '../hooks/useFileSystem'
 import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts'
 import { findNode, findParent, flattenFiles, getDefaultFileContent } from '../utils/fileHelpers'
 import { detectLanguage } from '../utils/languageDetector'
-import { mockExecutionRun, sampleDiagnostics } from '../data/mockData'
+import { compileSource, runSource } from '../api/compilerApi'
 import { createInitialProject } from '../data/initialProject'
 import { createTerminalEntry, formatTerminalEntries } from '../utils/terminalHelpers'
+
+const RUNNABLE_LANGUAGES = ['c', 'asm']
+// Programs that read input: scanf in C, or INT 21h services 01h, 06h, 07h, 08h and 0Ah in assembly.
+const READS_INPUT = {
+  c: /\bscanf\s*\(/,
+  asm: /^[^;]*\bmov\s+a(?:h\s*,\s*(?:0x)?0*[1678a]h?|x\s*,\s*(?:0x)?0*[1678a][\da-f]{2}h?)\s*(?:;|$)/im,
+}
+
+function getConnection(executionStatus, connected) {
+  if (executionStatus === 'Compiling') return { state: 'busy', label: 'COMPILING' }
+  if (executionStatus === 'Running') return { state: 'busy', label: 'RUNNING' }
+  if (connected === null) return { state: 'busy', label: 'CONNECTING' }
+  return connected
+    ? { state: 'online', label: 'BACKEND CONNECTED' }
+    : { state: 'offline', label: 'BACKEND UNAVAILABLE' }
+}
 
 export default function IDELayout() {
   const fileSystem = useFileSystem()
@@ -41,9 +58,12 @@ export default function IDELayout() {
   const [bottomTab, setBottomTab] = useState('OUTPUT')
   const [outputEntries, setOutputEntries] = useState([])
   const [executionStatus, setExecutionStatus] = useState('Ready')
-  const [diagnostics, setDiagnostics] = useState(() => (
-    sampleDiagnostics.filter((diagnostic) => findNode(fileSystem.tree, diagnostic.fileId))
-  ))
+  const [diagnostics, setDiagnostics] = useState([])
+  // Result of the latest compilation: { fileId, language, source, assembly, diagnostics, trace }
+  const [compilation, setCompilation] = useState(null)
+  const [traceIndex, setTraceIndex] = useState(0)
+  const [stdin, setStdin] = useState('')
+  const backend = useBackendStatus()
   const [selectedDiagnosticId, setSelectedDiagnosticId] = useState(null)
   const [breakpoints, setBreakpoints] = useState(() => (
     findNode(fileSystem.tree, 'file-main-c')
@@ -71,6 +91,8 @@ export default function IDELayout() {
   const workspaceRef = useRef(null)
   const pendingNavigation = useRef(null)
   const savedContents = useRef(null)
+  const runIdRef = useRef(0)
+  const isRunningRef = useRef(false)
 
   if (!savedContents.current) {
     savedContents.current = Object.fromEntries(flattenFiles(fileSystem.tree).map((file) => [file.id, file.content]))
@@ -87,6 +109,12 @@ export default function IDELayout() {
     [activeFile?.id, breakpoints],
   )
   const selectedDiagnostic = diagnostics.find((diagnostic) => diagnostic.id === selectedDiagnosticId) ?? null
+
+  // Follow the selected register step in the editor while the file still matches the run.
+  const executedLine = bottomVisible && bottomTab === 'REGISTERS' && compilation?.fileId === activeFile?.id
+    && compilation?.source === activeFile?.content
+    ? compilation?.trace?.steps[traceIndex]?.line ?? null
+    : null
 
   const resizeExplorer = useCallback((delta) => {
     const workspace = workspaceRef.current
@@ -234,6 +262,7 @@ export default function IDELayout() {
       fileName: activeFile.name,
       language: activeLanguage,
       code: selectedCode || model?.getValue() || activeFile.content,
+      source: model?.getValue() ?? activeFile.content,
       selectedCode,
       range,
       modelVersion: model?.getVersionId() ?? null,
@@ -442,24 +471,81 @@ export default function IDELayout() {
     tabs.setDirty(activeFile.id, value !== savedContents.current[activeFile.id])
   }
 
-  const runPreview = useCallback(() => {
-    setBottomVisible(true)
-    setBottomTab('OUTPUT')
-    if (!activeFile) {
+  const compileAndRun = useCallback(async () => {
+    if (isRunningRef.current) return
+    const print = (...entries) => setOutputEntries((current) => [
+      ...current,
+      ...entries.map(([type, text]) => createTerminalEntry(type, text)),
+    ])
+    const fail = (message) => {
       setExecutionStatus('Failed')
-      setOutputEntries((current) => [
-        ...current,
-        createTerminalEntry('error', 'Preview failed: open a source file first. No program was executed.'),
-      ])
+      setBottomTab('OUTPUT')
+      print(['error', message])
+    }
+
+    setBottomVisible(true)
+    if (!activeFile || !RUNNABLE_LANGUAGES.includes(activeLanguage)) {
+      fail(activeFile ? `${activeFile.name} is not a C or assembly file. Open a .c or .asm file to run it.` : 'Open a C or .asm file first.')
       return
     }
-    setExecutionStatus('Completed')
-    setOutputEntries((current) => [
-      ...current,
-      createTerminalEntry('system', `Starting simulated preview for ${activeFile.name}`),
-      ...mockExecutionRun.map(({ type, text }) => createTerminalEntry(type, text)),
-    ])
-  }, [activeFile])
+
+    const { id: fileId, name, content: source } = activeFile
+    const language = activeLanguage
+    const isAssembly = language === 'asm'
+    if (!source.trim()) {
+      fail(`${name} is empty.`)
+      return
+    }
+    const runId = ++runIdRef.current
+    const isCurrent = () => runIdRef.current === runId // false once the project was reset
+    const showDiagnostics = (items) => setDiagnostics(items.map((item, index) => ({ ...item, id: `run-${runId}-${index}`, fileId })))
+
+    isRunningRef.current = true
+    setSelectedDiagnosticId(null)
+    setExecutionStatus('Compiling')
+    print(['system', `${isAssembly ? 'Assembling' : 'Compiling'} ${name}…`])
+    try {
+      const compiled = await compileSource(source, name, language)
+      if (!isCurrent()) return
+      setCompilation({ fileId, language, source, assembly: compiled.assembly, diagnostics: compiled.diagnostics, trace: null })
+      showDiagnostics(compiled.diagnostics)
+      if (!compiled.success) {
+        const errorCount = compiled.diagnostics.filter((item) => item.severity === 'error').length
+        setExecutionStatus('Failed')
+        setBottomTab('ERRORS')
+        print(['error', `${isAssembly ? 'Assembly' : 'Compilation'} failed with ${errorCount} error${errorCount === 1 ? '' : 's'}. See the ERRORS tab.`])
+        return
+      }
+
+      setExecutionStatus('Running')
+      // Stay on the register table when re-running from it.
+      setBottomTab((current) => (current === 'REGISTERS' ? current : 'OUTPUT'))
+      const result = await runSource(source, name, stdin, { language, trace: true })
+      if (!isCurrent()) return
+      setCompilation({ fileId, language, source, assembly: result.assembly, diagnostics: result.diagnostics, trace: result.trace })
+      setTraceIndex(Math.max(0, (result.trace?.steps.length ?? 0) - 1))
+      showDiagnostics(result.diagnostics)
+      if (result.output) print(['stdout', result.output])
+      if (result.success) {
+        setExecutionStatus('Completed')
+        print(['success', `Program finished with exit code ${result.exit_code} in ${result.duration_ms} ms.`])
+      } else {
+        setExecutionStatus('Failed')
+        setBottomTab('OUTPUT')
+        print(...result.diagnostics
+          .filter((item) => item.severity === 'error')
+          .map((item) => ['error', `Runtime error at line ${item.line}: ${item.message}`]))
+        if (result.diagnostics.some((item) => item.code === 'RUN003')) {
+          print(['system', 'Type the values the program reads in the INPUT field below, then run again.'])
+        }
+      }
+    } catch (error) {
+      if (isCurrent()) fail(error.message)
+      backend.refresh()
+    } finally {
+      isRunningRef.current = false
+    }
+  }, [activeFile, activeLanguage, backend.refresh, stdin])
 
   const copyOutput = async () => {
     if (!outputEntries.length) {
@@ -470,7 +556,7 @@ export default function IDELayout() {
       await navigator.clipboard.writeText(formatTerminalEntries(outputEntries))
       setNotice('Terminal output copied')
     } catch (error) {
-      console.error('Could not copy the simulated terminal output.', error)
+      console.error('Could not copy the terminal output.', error)
       setNotice('Clipboard access failed. Allow clipboard access and try again.')
     }
   }
@@ -500,7 +586,7 @@ export default function IDELayout() {
       case 'toggle-explorer': setExplorerVisible((visible) => !visible); break
       case 'toggle-ai': setAiVisible((visible) => !visible); break
       case 'toggle-bottom': setBottomVisible((visible) => !visible); break
-      case 'run': runPreview(); break
+      case 'run': compileAndRun(); break
       case 'toggle-debug': toggleDebugPanels(); break
       case 'find': editorRef.current?.getAction('actions.find')?.run(); break
       case 'replace': editorRef.current?.getAction('editor.action.startFindReplaceAction')?.run(); break
@@ -520,7 +606,7 @@ export default function IDELayout() {
     setFocusMode(false)
     setActiveActivity(name)
     if (name === 'Explorer') setExplorerVisible((visible) => activeActivity === 'Explorer' ? !visible : true)
-    else if (name === 'Run') runPreview()
+    else if (name === 'Run') compileAndRun()
     else if (name === 'Debug') setDebugPanels({ console: true, variables: true, breakpoints: true })
     else if (name === 'AI Assistant') setAiVisible((visible) => activeActivity === 'AI Assistant' ? !visible : true)
     else if (name === 'Settings') setDialog({ type: 'settings' })
@@ -536,7 +622,10 @@ export default function IDELayout() {
     savedContents.current = Object.fromEntries(flattenFiles(replacement).map((file) => [file.id, file.content]))
     setOutputEntries([])
     setExecutionStatus('Ready')
-    setDiagnostics(sampleDiagnostics)
+    runIdRef.current += 1
+    setDiagnostics([])
+    setCompilation(null)
+    setStdin('')
     setSelectedDiagnosticId(null)
     setBreakpoints([{ id: 'file-main-c:15', fileId: 'file-main-c', line: 15, enabled: true }])
     setDebugStatus('Idle')
@@ -558,7 +647,7 @@ export default function IDELayout() {
     onNewFolder: requestCreateFolder,
     onCloseTab: requestCloseTab,
     onQuickOpen: () => setDialog({ type: 'quick-open' }),
-    onRun: runPreview,
+    onRun: compileAndRun,
   })
 
   const confirmDeleteFromExplorer = (nodeId) => {
@@ -568,7 +657,7 @@ export default function IDELayout() {
 
   return (
     <div className={`ide-shell${focusMode ? ' focus-mode' : ''}`}>
-      <Navbar onAction={handleAction} focusMode={focusMode} />
+      <Navbar onAction={handleAction} focusMode={focusMode} connection={getConnection(executionStatus, backend.connected)} />
       <div className="workspace" ref={workspaceRef}>
         <ActivityBar active={activeActivity} onChange={handleActivity} />
         {explorerVisible && (
@@ -630,6 +719,7 @@ export default function IDELayout() {
                   onToggleBreakpoint={(line) => toggleBreakpoint(activeFile.id, line)}
                   breakpoints={activeBreakpoints}
                   selectedDiagnostic={selectedDiagnostic}
+                  executedLine={executedLine}
                   fileId={activeFile.id}
                   settings={settings}
                 />
@@ -655,6 +745,7 @@ export default function IDELayout() {
                   onChange={(event) => activeFile && setLanguageOverrides((current) => ({ ...current, [activeFile.id]: event.target.value }))}
                 >
                   <option value="c">C</option>
+                  <option value="asm">8086 Assembly</option>
                   <option value="cpp">C++</option>
                   <option value="python">Python</option>
                   <option value="plaintext">Plain Text</option>
@@ -672,7 +763,7 @@ export default function IDELayout() {
               max={Math.max(125, (workspaceRef.current?.querySelector('.center-workspace')?.clientHeight ?? 0) * 0.65)}
               onResize={resizeBottom}
             />
-            <div className="lower-workspace" style={bottomHeight ? { height: bottomHeight, minHeight: 125 } : undefined}>
+            <div className={`lower-workspace${bottomVisible && bottomTab === 'REGISTERS' ? ' showing-registers' : ''}`} style={bottomHeight ? { height: bottomHeight, minHeight: 125 } : undefined}>
               <BottomPanel
                 active={bottomTab}
                 setActive={setBottomTab}
@@ -683,9 +774,16 @@ export default function IDELayout() {
                 selectedDiagnosticId={selectedDiagnosticId}
                 onSelectDiagnostic={selectDiagnostic}
                 onClearDiagnostics={() => { setDiagnostics([]); setSelectedDiagnosticId(null) }}
-                onRun={runPreview}
+                onRun={compileAndRun}
                 onClearOutput={() => { setOutputEntries([]); setExecutionStatus('Ready') }}
                 onCopyOutput={copyOutput}
+                needsInput={READS_INPUT[activeLanguage]?.test(activeFile?.content ?? '') ?? false}
+                stdin={stdin}
+                onStdinChange={setStdin}
+                assembly={compilation?.assembly ?? ''}
+                trace={compilation?.trace ?? null}
+                traceIndex={traceIndex}
+                onTraceIndexChange={setTraceIndex}
                 visible={bottomVisible}
                 onClose={() => setBottomVisible(false)}
               />
@@ -742,6 +840,7 @@ export default function IDELayout() {
             onClose={() => setAiVisible(false)}
             style={assistantWidth ? { width: assistantWidth, flexBasis: assistantWidth, minWidth: 200 } : undefined}
             getEditorContext={getAssistantEditorContext}
+            compilation={compilation}
             onInsertCode={insertAssistantCode}
             onNotice={setNotice}
           />
@@ -789,7 +888,7 @@ export default function IDELayout() {
       )}
       {dialog?.type === 'about' && (
         <InformationDialog title="About PEGASUS IDE" onClose={() => setDialog(null)}>
-          PEGASUS is a browser-based 8086 Assembly IDE frontend prototype. File operations, editing, and persistence are local; no compiler, assembler, debugger, or AI service is connected.
+          PEGASUS compiles a small C subset to 8086 assembly, or takes assembly you write in a .asm file, assembles it with NASM and runs it in an emulator. Files are kept in this browser. The debug panels are still a simulation.
         </InformationDialog>
       )}
     </div>

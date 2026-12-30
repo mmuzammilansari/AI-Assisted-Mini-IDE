@@ -35,6 +35,7 @@ function sanitizeContext(context) {
     fileName: typeof context.fileName === 'string' ? context.fileName : '',
     language: typeof context.language === 'string' ? context.language : 'plaintext',
     code: typeof context.code === 'string' ? context.code : '',
+    source: typeof context.source === 'string' ? context.source : '',
     selectedCode: typeof context.selectedCode === 'string' ? context.selectedCode : '',
     range: validRange,
     modelVersion: Number.isInteger(context.modelVersion) ? context.modelVersion : null,
@@ -54,7 +55,7 @@ function sanitizeMessage(message) {
   return {
     id: typeof message.id === 'string' ? message.id : createId('message'),
     role: message.role,
-    text: wasPending ? 'The previous local response was interrupted. You can regenerate it.' : message.text,
+    text: wasPending ? 'The previous response was interrupted. You can regenerate it.' : message.text,
     timestamp: Number.isFinite(Number(message.timestamp)) ? Number(message.timestamp) : Date.now(),
     ...(message.context ? { context: sanitizeContext(message.context) } : {}),
     ...(request ? { request } : {}),

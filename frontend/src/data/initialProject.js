@@ -1,3 +1,4 @@
+import { ASSEMBLY_TEMPLATE } from '../utils/fileHelpers'
 import { codeSamples } from './mockData'
 
 const file = (id, name, parentPath, content = '') => ({
@@ -30,6 +31,7 @@ export const createInitialProject = () => {
       folder('folder-source', 'source', rootName, [
         file('file-main-c', 'main.c', `${rootName}/source`, codeSamples['main.c']),
         file('file-utils-c', 'utils.c', `${rootName}/source`, codeSamples['utils.c']),
+        file('file-hello-asm', 'hello.asm', `${rootName}/source`, ASSEMBLY_TEMPLATE),
         file('file-program-cpp', 'program.cpp', `${rootName}/source`, '#include <iostream>\n\nint main() {\n    std::cout << "PEGASUS" << std::endl;\n    return 0;\n}\n'),
       ]),
       folder('folder-include', 'include', rootName, [

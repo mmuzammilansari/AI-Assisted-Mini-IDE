@@ -5,13 +5,13 @@ const menus = [
   { label: 'File', actions: [['New File  Ctrl+N', 'new-file'], ['New Folder  Ctrl+Shift+N', 'new-folder'], ['Save  Ctrl+S', 'save-file'], ['Open File  Ctrl+O', 'quick-open'], ['Quick Open  Ctrl+P', 'quick-open'], ['Close Tab  Ctrl+W', 'close-file'], ['Reset Project', 'reset-project']] },
   { label: 'Edit', actions: [['Undo  Ctrl+Z', 'undo'], ['Redo  Ctrl+Shift+Z', 'redo'], ['Find  Ctrl+F', 'find'], ['Replace  Ctrl+H', 'replace'], ['Select All', 'select-all']] },
   { label: 'View', actions: [['Toggle Explorer', 'toggle-explorer'], ['Toggle Assistant', 'toggle-ai'], ['Toggle Bottom Panel', 'toggle-bottom'], ['Toggle Focus Mode', 'toggle-focus']] },
-  { label: 'Run', actions: [['Run Mock Preview  Ctrl+Enter', 'run']] },
+  { label: 'Run', actions: [['Compile and Run  Ctrl+Enter', 'run']] },
   { label: 'Tools', actions: [['Toggle Debug Panels', 'toggle-debug'], ['Editor Settings', 'settings']] },
   { label: 'AI Assistant', actions: [['Toggle Assistant', 'toggle-ai'], ['Clear Chat', 'clear-chat']] },
   { label: 'Help', actions: [['About PEGASUS', 'about']] },
 ]
 
-export default function Navbar({ onAction, focusMode }) {
+export default function Navbar({ onAction, focusMode, connection }) {
   const [activeMenu, setActiveMenu] = useState('')
   const topMenuRef = useRef(null)
 
@@ -67,7 +67,7 @@ export default function Navbar({ onAction, focusMode }) {
         ))}
       </nav>
       <div className="top-right">
-        <span className="connection"><i aria-hidden="true" />8086 Preview <span className="mock-label">MOCK</span></span>
+        <span className={`connection connection-${connection.state}`} role="status" title={connection.label}><i aria-hidden="true" />{connection.label}</span>
         <span className="top-divider" aria-hidden="true" />
         <button className="icon-btn" title="Editor settings" aria-label="Editor settings" onClick={() => chooseAction('settings')}>
           <Settings size={18} />

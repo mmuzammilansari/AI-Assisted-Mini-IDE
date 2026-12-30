@@ -6,6 +6,9 @@ const languagesByExtension = {
   '.cxx': 'cpp',
   '.hpp': 'cpp',
   '.py': 'python',
+  '.asm': 'asm',
+  '.nasm': 'asm',
+  '.s': 'asm',
 }
 
 export function detectLanguage(name) {

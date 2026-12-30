@@ -52,7 +52,7 @@ export default function ChatMessage({ message, onRegenerate, onInsertCode }) {
         {message.context && <ContextPreview context={message.context} />}
         <div className="chat-bubble">
           <MarkdownContent text={message.text || ''} message={message} onInsertCode={onInsertCode} />
-          {isAssistant && <span className="mock-response-label">LOCAL MOCK RESPONSE</span>}
+          {isAssistant && <span className="mock-response-label">{message.error ? 'NO RESPONSE' : 'AI RESPONSE · CHECK BEFORE USE'}</span>}
         </div>
         <div className="chat-message-footer">
           <time dateTime={new Date(message.timestamp).toISOString()}>{formatTime(message.timestamp)}</time>
